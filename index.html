@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>SNSデータ管理アプリ 完全版</title>
+<style>
+body{margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f9f9f9;color:#111;}
+.container{max-width:1000px;margin:auto;padding:10px;}
+input,textarea,select{padding:8px;margin:4px 0;border-radius:6px;border:1px solid #ccc;font-size:16px;width:100%;box-sizing:border-box;}
+button{border:none;border-radius:8px;padding:8px 12px;margin:6px 0;cursor:pointer;transition:0.2s;font-size:16px;background:#4caf50;color:white;}
+button:hover{opacity:0.85;}
+.form-section{border:1px solid #ccc;padding:15px;border-radius:12px;margin-bottom:15px;box-shadow:0 4px 10px rgba(0,0,0,0.1);}
+#itemsContainer{display:flex;flex-direction:column;gap:10px;padding-bottom:10px;}
+.item{border-radius:12px;box-shadow:0 4px 10px rgba(0,0,0,0.15);padding:12px;transition: transform 0.2s, box-shadow 0.2s;background:#fff;}
+.item:hover{transform:scale(1.02);box-shadow:0 6px 15px rgba(0,0,0,0.25);}
+.free-item{border:1px solid #ddd;border-radius:10px;padding:10px;margin-bottom:8px;background:#f9f9f9;display:flex;flex-direction:column;gap:6px;}
+.free-item img{width:100%; max-width:200px; border-radius:6px;}
+#calendarContainer table{width:100%; border-collapse:collapse; margin-bottom:10px;}
+#calendarContainer th,#calendarContainer td{border:1px solid #ccc; padding:4px; text-align:center;}
+#calendarContainer td{cursor:pointer;}
+#calendarControls{display:flex;justify-content:space-between;margin-bottom:6px;}
+#dayCardsContainer .day-card{border:1px solid #ccc;border-radius:10px;padding:10px;margin-bottom:8px;background:#f9f9f9;display:flex;flex-direction:column;gap:6px;}
+#dayCardsContainer .day-card img{width:100%; border-radius:6px; margin-top:6px;}
+@media (max-width:768px){.free-item,.item{flex:1 1 100%;}}
+.hidden{display:none;}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>SNSデータ管理アプリ 完全版</h1>
+
+<div class="form-section" id="manualFormSection">
+<h3>手動登録フォーム</h3>
+<label>カード種別</label>
+<select id="cardType">
+  <option value="youtube">YouTubeカード</option>
+  <option value="tiktok">TikTokカード</option>
+  <option value="free">自由カード</option>
+</select>
+
+<label>名前</label>
+<input type="text" placeholder="名前" data-field="名前">
+
+<label>曲名/動画タイトル</label>
+<input type="text" placeholder="曲名/動画タイトル" data-field="曲名/動画タイトル">
+
+<label>再生数</label>
+<input type="number" placeholder="再生数" data-field="再生数">
+
+<label>コメント数</label>
+<input type="number" placeholder="コメント数" data-field="コメント数">
+
+<label>高評価数</label>
+<input type="number" placeholder="高評価数" data-field="高評価数">
+
+<label>曲使用数</label>
+<input type="number" placeholder="曲使用数" data-field="曲使用数">
+
+<label>投稿日</label>
+<input type="date" data-field="投稿日">
+
+<label>登録日</label>
+<input type="date" data-field="登録日">
+
+<label>サムネイル</label>
+<input type="file" id="manualThumbnail" accept="image/*">
+
+<div id="freeItemsContainer"></div>
+<button id="addFreeItemBtn">自由項目追加</button>
+
+<button id="manualAddBtn">登録（手動）</button>
+<div id="completionMessage" class="hidden">登録完了！</div>
+</div>
+
+<hr>
+<button id="toggleItemsBtn">登録データ一覧を見る</button>
+<div id="itemsContainer" style="display:none;"></div>
+
+<hr>
+<div class="form-section" id="analysisSection">
+<h2>データ分析</h2>
+<div class="tabs" style="text-align:center;margin-bottom:10px;">
+  <button class="tabBtn active" data-tab="all">全体</button>
+  <button class="tabBtn" data-tab="youtube">YouTube</button>
+  <button class="tabBtn" data-tab="tiktok">TikTok</button>
+  <button class="tabBtn" data-tab="free">自由</button>
+</div>
+
+<h3>カレンダー集計</h3>
+<div id="calendarControls">
+  <button id="prevMonthBtn">前月</button>
+  <span id="calendarTitle"></span>
+  <button id="nextMonthBtn">翌月</button>
+</div>
+<div id="calendarContainer"></div>
+<div id="calendarDayData"></div>
+<div id="dayCardsContainer"></div>
+<div id="nextMilestone"></div>
+</div>
+
+<script>
+// ---------------- データ管理 ----------------
+let dataList=[], editingIdx=null;
+if(localStorage.getItem('snsData')) dataList=JSON.parse(localStorage.getItem('snsData'));
+function saveData(){localStorage.setItem('snsData',JSON.stringify(dataList));}
+let currentTab='all';
+let calYear=(new Date()).getFullYear(), calMonth=(new Date()).getMonth();
+
+// ---------------- タブ ----------------
+document.querySelectorAll('#analysisSection .tabBtn').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('#analysisSection .tabBtn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTab=btn.dataset.tab;
+    renderItems(); renderCalendar(calYear,calMonth); renderNextMilestone(); renderDayCardsForSelected();
+  });
+});
+
+// ---------------- 自由項目 ----------------
+document.getElementById('addFreeItemBtn').addEventListener('click',()=>{
+  const container=document.getElementById('freeItemsContainer');
+  const div=document.createElement('div'); div.className='free-item';
+  div.innerHTML=`<label>項目名</label><input placeholder="項目名">
+  <label>数値</label><input type="number" placeholder="数値">
+  <label>サムネイル</label><input type="file" accept="image/*">
+  <img class="thumbnail hidden">`;
+  const fileInput=div.querySelector('input[type="file"]');
+  const imgPreview=div.querySelector('img');
+  fileInput.addEventListener('change', e=>{
+    const file=e.target.files[0];
+    if(file){ const reader=new FileReader();
+      reader.onload=ev=>{ imgPreview.src=ev.target.result; imgPreview.classList.remove('hidden'); };
+      reader.readAsDataURL(file);
+    } else { imgPreview.src=''; imgPreview.classList.add('hidden'); }
+  });
+  container.appendChild(div);
+});
+
+// ---------------- 登録 ----------------
+document.getElementById('manualAddBtn').addEventListener('click',()=>{
+  const type=document.getElementById('cardType').value;
+  const fields=document.querySelectorAll('#manualFormSection [data-field]');
+  let item={type,自由項目:{}};
+  fields.forEach(f=>item[f.dataset.field]=f.value||0);
+
+  const freeItems=document.querySelectorAll('#freeItemsContainer .free-item');
+  let pendingReads=0, anyPending=false;
+
+  freeItems.forEach(f=>{
+    const inputs=f.querySelectorAll('input');
+    const name=inputs[0].value;
+    const value=Number(inputs[1].value)||0;
+    const file=inputs[2].files[0];
+    if(name){
+      if(file){ anyPending=true; pendingReads++;
+        const reader=new FileReader();
+        reader.onload=e=>{ item.自由項目[name]={value, thumbnail:e.target.result}; pendingReads--; if(pendingReads===0) finalizeAdd(item); };
+        reader.readAsDataURL(file);
+      } else { item.自由項目[name]={value, thumbnail:null}; }
+    }
+  });
+
+  const thumbInput=document.getElementById('manualThumbnail');
+  if(thumbInput.files[0]){ anyPending=true; pendingReads++;
+    const reader=new FileReader();
+    reader.onload=e=>{ item.thumbnail=e.target.result; pendingReads--; if(pendingReads===0) finalizeAdd(item); };
+    reader.readAsDataURL(thumbInput.files[0]);
+  }
+
+  if(!anyPending){ finalizeAdd(item); }
+});
+
+function finalizeAdd(item){
+  if(editingIdx!==null){ dataList[editingIdx]=item; editingIdx=null; } else { dataList.push(item); }
+  saveData(); renderItems(); renderCalendar(calYear, calMonth); renderDayCardsForSelected(); renderNextMilestone();
+  const msg=document.getElementById('completionMessage'); msg.classList.remove('hidden');
+  setTimeout(()=>{msg.classList.add('hidden');},3000);
+  document.getElementById('manualFormSection').querySelectorAll('input, select').forEach(i=>i.value='');
+  document.getElementById('freeItemsContainer').innerHTML='';
+}
+
+// ---------------- 登録一覧 ----------------
+const itemsContainer=document.getElementById('itemsContainer');
+document.getElementById('toggleItemsBtn').addEventListener('click',()=>{
+  if(itemsContainer.style.display==='none'){ itemsContainer.style.display='flex'; document.getElementById('toggleItemsBtn').textContent='登録データ一覧を閉じる'; }
+  else { itemsContainer.style.display='none'; document.getElementById('toggleItemsBtn').textContent='登録データ一覧を見る'; }
+});
+
+function filterByTab(){ return dataList.filter(d=>currentTab==='all'?true:d.type===currentTab); }
+function renderItems(){
+  itemsContainer.innerHTML='';
+  filterByTab().forEach((item, idx)=>{
+    const div=document.createElement('div'); div.className='item';
+    let html=`<strong>${item.type.toUpperCase()}</strong><br>`;
+    for(let key in item){ if(key==='type'||key==='自由項目'||key==='thumbnail') continue; html+=`${key}: ${item[key]}<br>`;}
+    if(item.thumbnail) html+=`<img src="${item.thumbnail}" class="thumbnail">`;
+    if(item.自由項目){for(let f in item.自由項目){html+=`<strong>${f}</strong>: ${item.自由項目[f].value}<br>`; if(item.自由項目[f].thumbnail) html+=`<img src="${item.自由項目[f].thumbnail}" class="thumbnail">`;}}
+    html+=`<button onclick="editItem(${idx})">編集</button> <button onclick="deleteItem(${idx})">削除</button>`;
+    div.innerHTML=html; itemsContainer.appendChild(div);
+  });
+}
+function deleteItem(idx){ if(confirm('本当に削除しますか？')){ dataList.splice(idx,1); saveData(); renderItems(); renderCalendar(calYear, calMonth); renderDayCardsForSelected(); renderNextMilestone(); } }
+function editItem(idx){ const item=dataList[idx]; document.getElementById('cardType').value=item.type; for(let key in item){ const input=document.querySelector(`#manualFormSection [data-field="${key}"]`); if(input) input.value=item[key]; } editingIdx=idx; window.scrollTo({top:0,behavior:'smooth'}); }
+
+// ---------------- カレンダー ----------------
+function renderCalendar(year, month){
+  const calendar=document.getElementById('calendarContainer'); calendar.innerHTML='';
+  const dt=new Date(year,month,1); const startDay=dt.getDay(); const lastDay=new Date(year,month+1,0).getDate();
+  let tbl=document.createElement('table'); let html='<tr><th>日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th>土</th></tr><tr>';
+  for(let i=0;i<startDay;i++) html+='<td></td>';
+  for(let d=1;d<=lastDay;d++){ if((startDay+d-1)%7===0 && d!==1) html+='</tr><tr>'; html+=`<td onclick="selectDay(${year},${month},${d})">${d}</td>`;}
+  html+='</tr>'; tbl.innerHTML=html; calendar.appendChild(tbl);
+  document.getElementById('calendarTitle').textContent=`${year}年 ${month+1}月`;
+}
+document.getElementById('prevMonthBtn').addEventListener('click',()=>{ calMonth--; if(calMonth<0){calMonth=11; calYear--; } renderCalendar(calYear,calMonth); });
+document.getElementById('nextMonthBtn').addEventListener('click',()=>{ calMonth++; if(calMonth>11){calMonth=0; calYear++; } renderCalendar(calYear,calMonth); });
+
+let selectedDayStr=null;
+function selectDay(y,m,d){ selectedDayStr=`${y}-${(m+1).toString().padStart(2,'0')}-${d.toString().padStart(2,'0')}`; renderDayCardsForSelected(); }
+
+function renderDayCardsForSelected(){
+  const container=document.getElementById('dayCardsContainer'); container.innerHTML='';
+  if(!selectedDayStr) return;
+  const dayData=filterByTab().filter(x=>x['登録日']===selectedDayStr);
+  const yesterdayStr = new Date(new Date(selectedDayStr).getTime() - 86400000).toISOString().slice(0,10);
+  const lastWeek = new Date(new Date(selectedDayStr).getTime() - 7*24*3600*1000).toISOString().slice(0,10);
+  const lastMonth = new Date(new Date(selectedDayStr).setMonth(new Date(selectedDayStr).getMonth()-1)).toISOString().slice(0,10);
+  const lastYear = new Date(new Date(selectedDayStr).setFullYear(new Date(selectedDayStr).getFullYear()-1)).toISOString().slice(0,10);
+
+  dayData.forEach(item=>{
+    const card=document.createElement('div'); card.className='day-card';
+    const title=document.createElement('strong'); title.textContent=item['曲名/動画タイトル']||item['名前']; card.appendChild(title);
+
+    ['再生数','コメント数','高評価数','曲使用数'].forEach(key=>{
+      const todayVal = Number(item[key])||0;
+      const yesterdayItem = filterByTab().find(x=>x['曲名/動画タイトル']===item['曲名/動画タイトル'] && x['登録日']===yesterdayStr);
+      const lastWeekItem = filterByTab().find(x=>x['曲名/動画タイトル']===item['曲名/動画タイトル'] && x['登録日']>=lastWeek && x['登録日']<selectedDayStr);
+      const lastMonthItem = filterByTab().find(x=>x['曲名/動画タイトル']===item['曲名/動画タイトル'] && x['登録日']>=lastMonth && x['登録日']<selectedDayStr);
+      const lastYearItem = filterByTab().find(x=>x['曲名/動画タイトル']===item['曲名/動画タイトル'] && x['登録日']>=lastYear && x['登録日']<selectedDayStr);
+
+      const prevDay = yesterdayItem?Number(yesterdayItem[key]||0):0;
+      const prevWeek = lastWeekItem?Number(lastWeekItem[key]||0):0;
+      const prevMonth = lastMonthItem?Number(lastMonthItem[key]||0):0;
+      const prevYear = lastYearItem?Number(lastYearItem[key]||0):0;
+      const totalSum = filterByTab().reduce((acc,x)=>acc+Number(x[key]||0),0);
+
+      const row=document.createElement('div');
+      row.innerHTML=`${key}: ${todayVal} (日:${todayVal-prevDay>=0?'+':''}${todayVal-prevDay} 週:${todayVal-prevWeek>=0?'+':''}${todayVal-prevWeek} 月:${todayVal-prevMonth>=0?'+':''}${todayVal-prevMonth} 年:${todayVal-prevYear>=0?'+':''}${todayVal-prevYear} 累計:${totalSum})`;
+      card.appendChild(row);
+    });
+
+    if(item.thumbnail){ 
+      const img=document.createElement('img'); img.src=item.thumbnail; card.appendChild(img);
+    }
+
+    container.appendChild(card);
+  });
+}
+
+function renderNextMilestone(){
+  const total=filterByTab().length; const next=Math.ceil(total/100)*100;
+  document.getElementById('nextMilestone').textContent=`次のキリのいい件数まであと ${next-total} 件`;
+}
+
+// 初期描画
+renderItems(); renderCalendar(calYear, calMonth); renderNextMilestone();
+</script>
+</body>
+</html>
